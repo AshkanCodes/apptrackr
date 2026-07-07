@@ -5,7 +5,6 @@ from typing import Any
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import TEST_USER_ID
 from app.models.application import Application, ApplicationStatus
 from app.models.user import User
 
@@ -19,11 +18,11 @@ async def _create_application(client: AsyncClient, **overrides: Any) -> dict[str
     return result
 
 
-async def test_create_application(client: AsyncClient) -> None:
+async def test_create_application(client: AsyncClient, test_user: User) -> None:
     data = await _create_application(client)
     assert data["company"] == "Acme"
     assert data["status"] == "applied"
-    assert data["user_id"] == str(TEST_USER_ID)
+    assert data["user_id"] == str(test_user.id)
     assert data["last_activity_at"] is not None
 
 

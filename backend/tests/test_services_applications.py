@@ -3,18 +3,20 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import TEST_USER_ID
 from app.models.application import Application, ApplicationStatus
 from app.models.application_event import ApplicationEventType
+from app.models.user import User
 from app.schemas.application import ApplicationCreate, ApplicationUpdate
 from app.schemas.application_event import ApplicationEventCreate
 from app.services import applications as applications_service
 from app.services import events as events_service
 
 
-async def test_create_application_sets_last_activity(db_session: AsyncSession) -> None:
+async def test_create_application_sets_last_activity(
+    db_session: AsyncSession, test_user: User
+) -> None:
     application = await applications_service.create_application(
-        db_session, TEST_USER_ID, ApplicationCreate(company="Acme", role_title="Engineer")
+        db_session, test_user.id, ApplicationCreate(company="Acme", role_title="Engineer")
     )
     assert application.last_activity_at is not None
     assert application.status == ApplicationStatus.APPLIED
@@ -32,9 +34,11 @@ def test_touch_last_activity_sets_given_time() -> None:
     assert application.last_activity_at == when
 
 
-async def test_get_owned_application_returns_none_for_wrong_user(db_session: AsyncSession) -> None:
+async def test_get_owned_application_returns_none_for_wrong_user(
+    db_session: AsyncSession, test_user: User
+) -> None:
     application = await applications_service.create_application(
-        db_session, TEST_USER_ID, ApplicationCreate(company="Acme", role_title="Engineer")
+        db_session, test_user.id, ApplicationCreate(company="Acme", role_title="Engineer")
     )
     result = await applications_service.get_owned_application(
         db_session, uuid.uuid4(), application.id
@@ -42,9 +46,11 @@ async def test_get_owned_application_returns_none_for_wrong_user(db_session: Asy
     assert result is None
 
 
-async def test_update_status_creates_event_and_touches_activity(db_session: AsyncSession) -> None:
+async def test_update_status_creates_event_and_touches_activity(
+    db_session: AsyncSession, test_user: User
+) -> None:
     application = await applications_service.create_application(
-        db_session, TEST_USER_ID, ApplicationCreate(company="Acme", role_title="Engineer")
+        db_session, test_user.id, ApplicationCreate(company="Acme", role_title="Engineer")
     )
     before = application.last_activity_at
 
@@ -61,9 +67,11 @@ async def test_update_status_creates_event_and_touches_activity(db_session: Asyn
     assert latest_prediction is None
 
 
-async def test_update_application_partial_update(db_session: AsyncSession) -> None:
+async def test_update_application_partial_update(
+    db_session: AsyncSession, test_user: User
+) -> None:
     application = await applications_service.create_application(
-        db_session, TEST_USER_ID, ApplicationCreate(company="Acme", role_title="Engineer")
+        db_session, test_user.id, ApplicationCreate(company="Acme", role_title="Engineer")
     )
     updated = await applications_service.update_application(
         db_session, application, ApplicationUpdate(notes="Called recruiter")
@@ -72,9 +80,11 @@ async def test_update_application_partial_update(db_session: AsyncSession) -> No
     assert updated.company == "Acme"
 
 
-async def test_update_application_touches_last_activity(db_session: AsyncSession) -> None:
+async def test_update_application_touches_last_activity(
+    db_session: AsyncSession, test_user: User
+) -> None:
     application = await applications_service.create_application(
-        db_session, TEST_USER_ID, ApplicationCreate(company="Acme", role_title="Engineer")
+        db_session, test_user.id, ApplicationCreate(company="Acme", role_title="Engineer")
     )
     before = application.last_activity_at
 
@@ -84,20 +94,22 @@ async def test_update_application_touches_last_activity(db_session: AsyncSession
     assert updated.last_activity_at > before
 
 
-async def test_delete_application(db_session: AsyncSession) -> None:
+async def test_delete_application(db_session: AsyncSession, test_user: User) -> None:
     application = await applications_service.create_application(
-        db_session, TEST_USER_ID, ApplicationCreate(company="Acme", role_title="Engineer")
+        db_session, test_user.id, ApplicationCreate(company="Acme", role_title="Engineer")
     )
     await applications_service.delete_application(db_session, application)
     result = await applications_service.get_owned_application(
-        db_session, TEST_USER_ID, application.id
+        db_session, test_user.id, application.id
     )
     assert result is None
 
 
-async def test_events_service_touches_last_activity(db_session: AsyncSession) -> None:
+async def test_events_service_touches_last_activity(
+    db_session: AsyncSession, test_user: User
+) -> None:
     application = await applications_service.create_application(
-        db_session, TEST_USER_ID, ApplicationCreate(company="Acme", role_title="Engineer")
+        db_session, test_user.id, ApplicationCreate(company="Acme", role_title="Engineer")
     )
     before = application.last_activity_at
 
