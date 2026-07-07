@@ -75,6 +75,7 @@ async def update_application(
 ) -> Application:
     for field, value in data.model_dump(exclude_unset=True).items():
         setattr(application, field, value)
+    touch_last_activity(application)
     await db.commit()
     await db.refresh(application)
     return application

@@ -17,7 +17,7 @@ async def get_current_application(
     application = await get_owned_application(db, user_id, application_id)
     if application is None:
         raise HTTPException(
-            status_code=404,
-            detail={"code": "application_not_found", "message": "Application not found"},
+            status_code=403,
+            detail={"code": "application_forbidden", "message": "Application not found"},
         )
     return application

@@ -4,28 +4,29 @@
 |---|---|
 | **Project** | AppTrackr — Job Application Tracker with AI Ghosting Predictor |
 | **Author** | Ashkan |
-| **Status** | Draft `v0.1` — for review |
+| **Status** | `v1.0` — **FINAL**. Reviewed by Cursor, reconciled, approved for build. |
 | **Last updated** | 2026-07-03 |
 | **Reviewers** | Cursor (technical consultant), Claude (author/pair) |
 
+**Revision history**
+
+| Version | Date | Notes |
+|---|---|---|
+| v0.1 | 2026-07-03 | Initial design |
+| v0.2 | 2026-07-03 | Incorporated Cursor's design review; all §19 open questions resolved. See §21 changelog. |
+| v1.0 | 2026-07-03 | Finalized — no open questions remain. Approved to build with Claude Code. |
+
 ---
 
-## 0. About this document (read me first — for Cursor)
+## 0. About this document (read me first)
 
-**What we're building.** AppTrackr is a full-stack web app that helps a job seeker track every application they've submitted through a Kanban board, log each interaction (emails, interviews, status changes), and — the headline feature — get an **AI "ghosting predictor"** that estimates how likely a given application is to go silent and suggests a next action. It also generates follow-up email drafts and shows analytics (funnel, response rate, ghost rate). The app is built with a React/TypeScript frontend, a FastAPI (Python) backend, PostgreSQL, and the Anthropic Claude API for the AI features. It deploys to Azure, with a full DevOps pipeline (Docker, Kubernetes, Terraform, GitHub Actions, Prometheus/Grafana).
+**What we're building.** AppTrackr is a full-stack web app that helps a job seeker track every application they've submitted through a Kanban board, log each interaction (emails, interviews, status changes), and — the headline feature — get an **AI ghosting risk assessment** that estimates how likely a given application is to go silent and suggests a next action. It also generates follow-up email drafts and shows analytics (funnel, response rate, ghost rate). The app is built with a React/TypeScript frontend, a FastAPI (Python) backend, PostgreSQL, and the Anthropic Claude API for the AI features. It deploys to Azure, with a full DevOps pipeline (Docker, Kubernetes, Terraform, GitHub Actions, Prometheus/Grafana).
 
 **Why this project exists.** This is a portfolio project. Its explicit purpose is to demonstrate hireable, in-demand skills for IT/DevOps/software-engineering roles — so the DevOps and deployment layer is deliberately more thorough than a simple CRUD app would need. That "over-engineering" is intentional and is a design goal, not an accident. See §2 (Goals) and §12 (Deployment).
 
-**What this document is for.** This is the authoritative design spec. It defines scope, architecture, tech choices, data model, APIs, deployment, and a phased build plan **before** implementation begins. It exists so that an AI coding assistant (Cursor) and a human (Ashkan) share one source of truth, and so implementation is a matter of executing an agreed plan rather than improvising.
+**What this document is for.** This is the authoritative design spec and single source of truth. It defines scope, architecture, tech choices, data model, APIs, deployment, and a phased build plan **before** implementation begins.
 
-**What I'm asking Cursor to do.** Please review this document as a senior engineer reviewing a design before a sprint. Specifically, look for:
-1. **Technical soundness** — anything wrong, fragile, or a bad practice.
-2. **Gaps** — anything important that's missing (edge cases, failure modes, security holes).
-3. **Over-engineering vs. justified showcase** — flag where complexity isn't worth it, *but* note that DevOps depth is an intentional goal (§2).
-4. **Sequencing** — is the phased plan in §17 realistic and correctly ordered for a solo, early-career dev who also works and job-hunts?
-5. **Open questions** — see §19; weigh in on each.
-
-Concrete decisions I want a second opinion on are collected in **§19 (Open Questions & Decisions to Validate)**. Please respond to those directly.
+**Review status.** Cursor has reviewed v0.1 as a senior engineer. Its feedback is incorporated throughout v0.2; the open questions in the old §19 are now **resolved decisions** (§19), and §21 logs what changed.
 
 ---
 
@@ -36,7 +37,7 @@ Job seekers apply to dozens or hundreds of roles and lose track of where each on
 1. **Tracking** — what did I apply to, what stage is it in, when did I last hear back, what should I do next?
 2. **Uncertainty** — most applications go silent ("ghosting") with no signal. Knowing *which* ones are likely dead lets the seeker stop waiting and redirect effort, and knowing which are worth a nudge lets them follow up at the right time.
 
-AppTrackr solves (1) with a Kanban tracker + interaction timeline, and (2) with an LLM-based ghosting risk score + suggested action + generated follow-up email.
+AppTrackr solves (1) with a Kanban tracker + interaction timeline, and (2) with an LLM-based ghosting risk assessment + suggested action + generated follow-up email.
 
 ---
 
@@ -45,7 +46,7 @@ AppTrackr solves (1) with a Kanban tracker + interaction timeline, and (2) with 
 ### Product goals
 - Track applications through a pipeline (Kanban board) with full CRUD.
 - Log a timeline of events per application (applied, email sent/received, interview, status change, note).
-- Produce an explainable "ghosting risk" score and suggested next action per application (AI).
+- Produce an explainable ghosting risk score and suggested next action per application (AI).
 - Generate a follow-up email draft (AI).
 - Show analytics: pipeline funnel, response rate, average time-to-first-response, ghost rate.
 - Google sign-in; each user sees only their own data.
@@ -70,6 +71,7 @@ AppTrackr solves (1) with a Kanban tracker + interaction timeline, and (2) with 
 - A *trained* ML model for ghosting (v1 uses an LLM heuristic; a trained model is future work — see §9.4).
 - Payments / billing.
 - Real-time collaboration / websockets.
+- Email/password authentication (Google OIDC only — see §8).
 
 ---
 
@@ -81,7 +83,7 @@ Primary user: an individual job seeker (i.e., the author is the first user).
 - As a user, I can add an application (company, role, link, source, date applied, status).
 - As a user, I can drag an application between pipeline columns to change its status.
 - As a user, I can open an application and see/add a timeline of events.
-- As a user, I can click "Predict ghosting" and see a risk score, reasoning, and a suggested action.
+- As a user, I can request a ghosting risk assessment and see a risk score, reasoning, and a suggested action.
 - As a user, I can click "Draft follow-up" and get an editable email draft.
 - As a user, I can view a dashboard of my funnel, response rate, and ghost rate.
 - As a user, I can edit and delete applications.
@@ -97,7 +99,7 @@ flowchart TB
     end
 
     subgraph Edge["Azure Static Web Apps"]
-        Static[Static frontend assets + CDN]
+        Static[Static frontend assets + CDN + /api proxy]
     end
 
     subgraph Backend["FastAPI (Python) — containerized"]
@@ -117,8 +119,8 @@ flowchart TB
         Claude[Anthropic Claude API]
     end
 
-    UI -->|HTTPS JSON| API
-    Static -.serves.-> UI
+    UI -->|HTTPS JSON| Static
+    Static -->|/api/* proxy| API
     API --> Auth
     Auth <-->|OAuth2 / OIDC| Google
     API --> DB
@@ -127,7 +129,9 @@ flowchart TB
     Analytics --> DB
 ```
 
-**Request flow (predict ghosting), simplified:**
+> **Note (v0.2):** the SPA and API are served under **one origin** — Static Web Apps proxies `/api/*` to the backend. This keeps auth same-origin and simplifies cookies/CORS (see §8, §12).
+
+**Request flow (ghosting assessment), simplified:**
 
 ```mermaid
 sequenceDiagram
@@ -139,11 +143,12 @@ sequenceDiagram
     U->>A: POST /applications/{id}/predict-ghosting (JWT)
     A->>A: Verify JWT, resolve user_id
     A->>DB: Load application + event timeline (scoped to user_id)
+    A->>A: Compute input_hash; if unchanged + recent, return cached prediction
     A->>A: Build structured feature summary + prompt
     A->>C: Messages request (JSON-only system prompt)
     C-->>A: {risk_score, risk_level, reasoning, suggested_action}
     A->>A: Validate JSON with Pydantic
-    A->>DB: Insert ghosting_prediction row
+    A->>DB: Insert ghosting_prediction row (with input_hash)
     A-->>U: Prediction payload
 ```
 
@@ -170,12 +175,12 @@ sequenceDiagram
 | FastAPI (Python) | REST API | Async, fast, auto OpenAPI docs; author knows it |
 | Pydantic v2 | Validation / schemas | Request/response models, LLM output validation |
 | SQLAlchemy 2.0 (async) | ORM | Mature, async support |
-| Alembic | DB migrations | Versioned schema changes |
-| Authlib | OAuth2 / OIDC client | Vetted library — do **not** hand-roll auth |
-| python-jose / PyJWT | JWT issue/verify | Session tokens |
+| Alembic | DB migrations | Versioned schema changes; run in CD before deploy |
+| Authlib | OAuth2 / OIDC client | Vetted library — handles PKCE + ID-token verification; do **not** hand-roll auth |
+| **PyJWT** | Our session JWT issue/verify | **Single JWT library** (python-jose dropped in v0.2) |
 | Anthropic Python SDK | Claude API | AI features |
 | uv | Dependency + venv manager | Fast, modern, reproducible |
-| slowapi | Rate limiting | Protect Claude endpoints |
+| slowapi | Rate limiting | Protect Claude + auth endpoints (wired in Phase 4) |
 | structlog | Structured logging | JSON logs, correlation IDs |
 | prometheus-fastapi-instrumentator | Metrics | Exposes `/metrics` for Prometheus |
 
@@ -183,7 +188,7 @@ sequenceDiagram
 | Choice | Purpose | Why |
 |---|---|---|
 | PostgreSQL | Primary datastore | Relational fit; SQL is non-negotiable on résumés |
-| Azure Database for PostgreSQL (Flexible Server) | Managed Postgres | Keeps the stack on Azure (coherent story); free tier for the demo |
+| Azure Database for PostgreSQL (Flexible Server) | Managed Postgres | Keeps the stack on Azure (coherent story); free tier for the demo (verify in-region at build time) |
 
 ### AI
 | Choice | Purpose | Why |
@@ -198,21 +203,24 @@ sequenceDiagram
 | Docker (multi-stage) | Containerization | Table-stakes DevOps skill |
 | Azure Container Registry (ACR) | Image registry | Native Azure registry |
 | Kubernetes / AKS (Free tier) | Orchestration showcase | #1 in-demand orchestration skill; AKS control plane is free |
-| Helm *or* Kustomize | K8s manifests | Templated, environment overlays |
+| **Kustomize** | App K8s manifests | base/ + overlays/; native `kubectl -k`; fewer concepts than Helm for a solo dev |
+| **Helm** | Install kube-prometheus-stack | Monitoring stack only (Phase 9) — gives exposure to both tools |
 | NGINX Ingress Controller | K8s ingress | Standard ingress |
-| Terraform | Infrastructure as Code | Dominant IaC tool |
+| Terraform | Infrastructure as Code | Dominant IaC tool; remote state in Azure Storage from Phase 7 |
 | GitHub Actions | CI/CD | Author knows it; fastest-growing CI/CD tool |
-| Prometheus + Grafana | Observability | Standard modern observability stack |
+| Prometheus + Grafana | Observability | Standard modern observability stack (Target B) |
+| Azure Application Insights | Observability | Lightweight monitoring for Target A |
 | Trivy | Image/dependency scanning | DevSecOps touch |
-| Azure Key Vault | Secret management | Secrets out of the repo |
+| Azure Key Vault (CSI driver in K8s) | Secret management | Secrets out of the repo; Azure-native |
 
 ### Local dev
 | Choice | Purpose |
 |---|---|
-| docker-compose | One-command local stack (api + postgres) |
+| docker-compose | One-command local stack (api + postgres); frontend on Vite dev server |
 | ruff + mypy | Python lint/format + type-check |
 | ESLint + Prettier | Frontend lint/format |
 | pre-commit | Run linters/format on commit |
+| testcontainers | Ephemeral Postgres for backend tests |
 
 ---
 
@@ -221,6 +229,7 @@ sequenceDiagram
 ```mermaid
 erDiagram
     USERS ||--o{ APPLICATIONS : owns
+    USERS ||--o{ REFRESH_TOKENS : has
     APPLICATIONS ||--o{ APPLICATION_EVENTS : has
     APPLICATIONS ||--o{ GHOSTING_PREDICTIONS : has
     APPLICATIONS ||--o{ FOLLOWUP_DRAFTS : has
@@ -233,6 +242,14 @@ erDiagram
         string google_sub UK
         timestamptz created_at
         timestamptz updated_at
+    }
+    REFRESH_TOKENS {
+        uuid id PK
+        uuid user_id FK
+        string token_hash
+        timestamptz expires_at
+        timestamptz revoked_at
+        timestamptz created_at
     }
     APPLICATIONS {
         uuid id PK
@@ -265,6 +282,7 @@ erDiagram
         enum risk_level
         text reasoning
         text suggested_action
+        string input_hash
         string model
         timestamptz created_at
     }
@@ -288,8 +306,13 @@ erDiagram
 - `applications (user_id, last_activity_at)` — staleness / analytics.
 - `application_events (application_id, occurred_at)` — timeline + feature building.
 - `ghosting_predictions (application_id, created_at desc)` — latest prediction.
+- `refresh_tokens (user_id)`, unique on `token_hash`.
 
-**Authorization at the data layer:** every query is scoped by `user_id`. A user can only read/write rows they own. There is no cross-user access path.
+**Business-logic rules (v0.2 — make explicit in implementation)**
+- **`last_activity_at` is maintained by a single service method**, invoked on: application PATCH, event POST, status change, and any inbound event. Not duplicated per router.
+- **`PATCH /applications/{id}/status` auto-inserts a `status_change` event** and updates `last_activity_at`.
+- **Authorization at the data layer:** every query is scoped by `user_id`; a user can only read/write rows they own. No cross-user access path.
+- **Delete semantics:** hard delete with `ON DELETE CASCADE` — acceptable for a single-user v1.
 
 ---
 
@@ -300,10 +323,10 @@ REST, versioned under `/api/v1`. JSON in/out. All non-auth routes require a vali
 ### Auth
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/auth/google/login` | Redirect to Google (OIDC authorization code + PKCE) |
-| GET | `/auth/google/callback` | Exchange code, upsert user, issue tokens |
-| POST | `/auth/refresh` | Rotate refresh token → new access token |
-| POST | `/auth/logout` | Invalidate refresh token / clear cookie |
+| GET | `/auth/google/login` | Redirect to Google (OIDC authorization code + PKCE via Authlib) |
+| GET | `/auth/google/callback` | Exchange code, verify ID token, upsert user, set refresh cookie, redirect to app |
+| POST | `/auth/refresh` | Rotate refresh token → new in-memory access token (CSRF-protected) |
+| POST | `/auth/logout` | Revoke refresh token + clear cookie |
 | GET | `/auth/me` | Current user profile |
 
 ### Applications
@@ -313,20 +336,20 @@ REST, versioned under `/api/v1`. JSON in/out. All non-auth routes require a vali
 | POST | `/applications` | Create |
 | GET | `/applications/{id}` | Detail (+ latest prediction, event count) |
 | PATCH | `/applications/{id}` | Update fields |
-| PATCH | `/applications/{id}/status` | Move on Kanban (status change → logs event) |
-| DELETE | `/applications/{id}` | Delete |
+| PATCH | `/applications/{id}/status` | Move on Kanban → **auto-logs `status_change` event**, updates `last_activity_at` |
+| DELETE | `/applications/{id}` | Delete (cascade) |
 
 ### Events
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/applications/{id}/events` | Timeline |
-| POST | `/applications/{id}/events` | Add event |
+| POST | `/applications/{id}/events` | Add event → updates `last_activity_at` |
 
 ### AI
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/applications/{id}/predict-ghosting` | Run Claude → store + return prediction |
-| GET | `/applications/{id}/predictions` | Prediction history |
+| POST | `/applications/{id}/predict-ghosting` | Run Claude → store + return assessment (input_hash cache + debounce) |
+| GET | `/applications/{id}/predictions` | Prediction history *(deferrable — see §17 cut order)* |
 | POST | `/applications/{id}/follow-up` | Generate follow-up email draft |
 
 ### Analytics
@@ -347,45 +370,58 @@ REST, versioned under `/api/v1`. JSON in/out. All non-auth routes require a vali
 
 ## 8. Authentication & authorization
 
-**Model:** delegate identity to Google via OpenID Connect. **We never store passwords.** This is the important distinction from "hand-rolling auth": we are not building credential storage, password hashing, or reset flows — we use a vetted OIDC library (Authlib) with Google as the identity provider, then issue our own short-lived session tokens.
+**Model:** delegate identity to Google via OpenID Connect. **We never store passwords.** This is the important distinction from "hand-rolling auth": we are not building credential storage, password hashing, or reset flows — we use **Authlib** (which handles PKCE and ID-token verification for us) with Google as the identity provider, then issue our own short-lived session tokens with **PyJWT**. Google-only in v1.
 
-**Flow:**
-1. `GET /auth/google/login` → redirect to Google (Authorization Code flow with PKCE).
-2. Google redirects back to `/auth/google/callback` with a code.
-3. Backend exchanges the code, verifies the ID token, and **upserts** a user keyed on `google_sub`.
-4. Backend issues:
-   - **Access token** (JWT, ~15 min) — sent in `Authorization: Bearer` header, held in memory on the client.
-   - **Refresh token** (~7 days) — stored in an **httpOnly, Secure, SameSite** cookie; rotated on use.
-5. On expiry, client calls `/auth/refresh`.
+**Flow (v0.2 — refined):**
 
-**Authorization:** every data query is scoped to the authenticated `user_id`. Ownership is enforced in a dependency/service layer, not per-endpoint copy-paste.
+```mermaid
+sequenceDiagram
+    participant SPA as React SPA
+    participant API as FastAPI
+    participant Google as Google OIDC
+    participant DB as Postgres
 
-**Secrets:** Google client ID/secret and JWT signing key live in env vars locally, GitHub Secrets in CI, and Azure Key Vault in cloud (K8s: Key Vault CSI driver or sealed secrets). Never committed.
+    SPA->>API: GET /auth/google/login
+    API->>Google: Redirect (Authorization Code + PKCE)
+    Google->>API: GET /auth/google/callback?code=...
+    API->>Google: Exchange code, verify ID token (Authlib)
+    API->>DB: Upsert user by google_sub
+    API->>DB: Store hashed refresh token (rotation-ready)
+    API-->>SPA: 302 to app origin + Set-Cookie (httpOnly refresh)
+    SPA->>API: On load, POST /auth/refresh (cookie) → access token (in memory)
+    SPA->>API: API calls with Authorization: Bearer <access>
+    Note over SPA,API: On access expiry, SPA calls /auth/refresh again
+```
 
-> **Open question (see §19):** OIDC via Authlib is more to build and get right than using a managed auth provider. Fallback option is to use a managed auth provider (e.g., Supabase Auth or Azure AD B2C / Entra External ID) purely for the identity piece. Trade-off: more learning + single-vendor (Authlib) vs. faster + less risk (managed). Want Cursor's read.
+**Token strategy:**
+- **Access token** — JWT, ~15 min, held **in memory** on the client (never localStorage).
+- **Refresh token** — ~7 days, stored **hashed** in `refresh_tokens`, delivered as an **httpOnly, Secure, SameSite=Strict** cookie, **rotated on every use**, and **revocable** (logout + a `revoked_at` column).
+- **SPA never sees tokens in the URL.** The callback sets the refresh cookie and full-page-redirects to the app (no popup); the SPA then calls `/auth/refresh` to obtain an in-memory access token.
+
+**CSRF (because refresh is cookie-based):** `SameSite=Strict` + require a **custom header** (or double-submit token) on `/auth/refresh`, and restrict the endpoint to the app origin. Because the API is served **same-origin** via the SWA `/api/*` proxy (§12), cross-site cookie exposure is minimized; if a cross-origin fallback is ever used, the backend sets `Access-Control-Allow-Credentials: true` with an explicit origin (never `*`).
+
+**Authorization:** every data query is scoped to the authenticated `user_id`, enforced in a dependency/service layer, not per-endpoint copy-paste.
+
+**Secrets:** Google client ID/secret and JWT signing key live in env vars locally, GitHub Secrets in CI, and Azure Key Vault in cloud (K8s: Key Vault CSI driver). Never committed.
 
 ---
 
-## 9. AI feature design (ghosting predictor + follow-up)
+## 9. AI feature design (ghosting assessment + follow-up)
 
 ### 9.1 Honest framing
-The ghosting predictor in v1 is an **LLM-based heuristic scorer**, not a trained statistical model. It sends a structured summary of an application to Claude and asks for a risk score with reasoning. This is deliberately chosen because it needs **no labeled training data**, produces **explainable** output, and is fast to build. Its limitation — which we state openly in the README — is that it is not statistically validated against outcomes. The genuine ML/MLOps upgrade path is in §9.4.
+The ghosting feature in v1 is an **LLM-based heuristic**, not a trained statistical model. It sends a structured summary of an application to Claude and asks for a risk score with reasoning. Chosen because it needs **no labeled training data**, produces **explainable** output, and is fast to build. Its limitation — stated openly in the README — is that it is not statistically validated against outcomes.
+
+**Naming convention (v0.2):** call it an **"AI risk assessment"** in UI copy; reserve the word **"predictor"** for the README/architecture docs, where the heuristic nature is explained. The §9.4 MLOps path is the honest future story.
 
 ### 9.2 Inputs (features)
-Derived server-side from the application + its event timeline:
-- Days since applied.
-- Days since last inbound contact (email_received / interview).
-- Current stage (status).
-- Number of touchpoints (event count).
-- Whether the employer has ever responded.
-- Source (referral vs. cold apply vs. board).
-- Role seniority hint (parsed from title, best-effort).
+Derived server-side from the application + its event timeline: days since applied; days since last inbound contact; current stage; number of touchpoints; whether the employer has ever responded; source (referral vs. cold apply vs. board); role seniority hint (best-effort from the title).
 
 ### 9.3 Process
 1. Load application + events (scoped to user).
-2. Build a compact, structured feature summary (not raw PII beyond what the user entered).
-3. Call Claude with a **system prompt that requires JSON-only output**, no prose, no markdown fences.
-4. Parse and **validate with Pydantic**:
+2. **Compute `input_hash` over the features.** If it matches the latest stored prediction **and** none of {status changed, new event added, >24h elapsed} is true, **return the cached prediction** (no Claude call).
+3. Otherwise build a compact, structured feature summary.
+4. Call Claude with a **system prompt that requires JSON-only output** (no prose, no markdown fences).
+5. Parse and **validate with Pydantic**:
    ```json
    {
      "risk_score": 0,
@@ -394,18 +430,19 @@ Derived server-side from the application + its event timeline:
      "suggested_action": "string"
    }
    ```
-5. Persist to `ghosting_predictions`; return to client.
+6. Persist to `ghosting_predictions` (with `input_hash`); return to client.
 
 **Follow-up generator:** same pattern — feed application context + tone preference to Claude, return an editable email body. Stored in `followup_drafts`. We **draft only**; sending is out of scope (§2).
 
 ### 9.4 Future work — the real MLOps story (Phase 2+, out of v1 scope)
-Once enough real labeled outcomes accumulate (application → eventually ghosted vs. responded), train a simple model (logistic regression or gradient boosting) on the same features, evaluate it (precision/recall, calibration), serve it behind the same endpoint, and track model metrics over time. That is the honest path from "LLM heuristic" to "trained model with an MLOps loop," and it's called out here so reviewers and future-me know it's intentional, not overlooked.
+Once enough real labeled outcomes accumulate (application → eventually ghosted vs. responded), train a simple model (logistic regression or gradient boosting) on the same features, evaluate it (precision/recall, calibration), serve it behind the same endpoint, and track model metrics over time. That is the honest path from "LLM heuristic" to "trained model with an MLOps loop," called out so reviewers and future-me know it's intentional.
 
 ### 9.5 Cost & reliability controls
-- Use a **Haiku-class** model for scoring (cheap); **Sonnet-class** only for user-facing follow-up prose.
-- **Cache**: don't re-score unless the application's state materially changed.
-- **Rate-limit** the AI endpoints (slowapi).
-- **Timeout + graceful fallback**: if Claude is slow/unavailable, return a clear "prediction unavailable" state, never a 500 that breaks the board.
+- **Haiku-class** model for scoring; **Sonnet-class** only for user-facing follow-up prose.
+- **`input_hash` cache** + **material-change rule** above (don't re-score needlessly).
+- **Debounce / idempotency** on the "assess" action so double-clicks don't burn API credits.
+- **Rate-limit** the AI + auth endpoints (slowapi).
+- **Timeout + graceful fallback**: if Claude is slow/unavailable, return a clear "unavailable" state, never a 500 that breaks the board.
 - **Mock the Claude client in tests** (no live API calls in CI).
 
 ---
@@ -415,7 +452,7 @@ Once enough real labeled outcomes accumulate (application → eventually ghosted
 - **Structure:** feature-based folders — `features/applications`, `features/auth`, `features/analytics`, plus shared `components`, `lib`, `hooks`, `routes`.
 - **Server state:** TanStack Query (queries per resource, mutations invalidate caches). No global store for server data.
 - **Client state:** minimal — React context (or Zustand) for auth/session and UI state only.
-- **Auth on the client:** access token held **in memory** (not localStorage); refresh via httpOnly cookie. This avoids XSS token theft.
+- **Auth on the client:** access token held **in memory**; refresh via httpOnly cookie; refresh interceptor retries a 401 once after refreshing.
 - **Kanban:** dnd-kit; dragging a card issues `PATCH /applications/{id}/status` (optimistic update + rollback on error).
 - **Forms:** React Hook Form + Zod; the Zod schema mirrors the backend Pydantic model.
 - **Charts:** Recharts on the analytics page.
@@ -454,7 +491,7 @@ apptrackr/
 │   ├── terraform/
 │   │   ├── modules/{acr,aks,postgres,static_web_app,key_vault}/
 │   │   └── environments/{demo,showcase}/
-│   └── k8s/                       # manifests or helm/ chart
+│   └── k8s/                       # Kustomize
 │       ├── base/
 │       └── overlays/{demo,showcase}/
 ├── .github/workflows/
@@ -465,17 +502,16 @@ apptrackr/
 │   ├── DESIGN.md                  # this file
 │   └── diagrams/
 ├── docker-compose.yml             # local dev (api + postgres)
+├── .pre-commit-config.yaml
 ├── .gitignore
 └── README.md
 ```
-
-> **Open question (§19):** monorepo (above) vs. two repos. Recommendation: monorepo — simpler for a solo dev and easier to show one cohesive project to recruiters.
 
 ---
 
 ## 12. Deployment architecture
 
-There are **two deployment targets** by design. This is the core of the DevOps showcase.
+Two deployment targets by design. This is the core of the DevOps showcase.
 
 ```mermaid
 flowchart LR
@@ -486,8 +522,8 @@ flowchart LR
     GA -->|build + push| ACR[Azure Container Registry]
 
     subgraph Free["Target A — Always-on demo ($0)"]
-        SWA[Azure Static Web Apps<br/>frontend]
-        ACA[Azure Container Apps / App Service<br/>backend]
+        SWA[Azure Static Web Apps<br/>frontend + /api proxy]
+        ACA[Azure Container Apps<br/>backend, scale-to-zero]
         PG1[(Azure Postgres<br/>free tier)]
     end
 
@@ -505,54 +541,60 @@ flowchart LR
 ```
 
 ### Target A — always-on live demo (the URL recruiters click) — **$0/month**
-- **Frontend** → Azure Static Web Apps (free).
-- **Backend** → Azure Container Apps (free monthly grant) or App Service F1.
-- **Database** → Azure Database for PostgreSQL Flexible Server (free tier).
+- **Frontend** → Azure Static Web Apps (free). **SWA proxies `/api/*`** to the backend so the app is served under **one origin** (simplifies cookie auth / CORS). *Fallback if SWA routing to a Container Apps backend isn't available in-region: explicit `VITE_API_URL` + full CORS-with-credentials config.*
+- **Backend** → Azure Container Apps, **scale-to-zero (min replicas 0)** to stay within the free grant. **Trade-off (v0.2):** scale-to-zero means a ~5–10s cold start on the first request after idle. We accept and **document** this rather than run a warm replica 24/7, which would exceed the free grant and incur cost.
+- **Database** → Azure Database for PostgreSQL Flexible Server (free tier; verify in-region availability at build time, else smallest burstable SKU on the $200 credit).
 - Deployed automatically by CD on merge to `main`.
 
-### Target B — Kubernetes showcase (proves the DevOps skills)
+### Target B — Kubernetes showcase (proves the DevOps skills) — **ephemeral infra lab, not production**
 - **AKS Free tier** (control plane $0), **one small node** (e.g., Standard_B2s).
-- **NGINX Ingress** for routing; backend + frontend as K8s Deployments/Services.
-- **Prometheus + Grafana** via the kube-prometheus-stack Helm chart.
-- Provisioned by **Terraform**, deployed by a **gated/manual GitHub Actions job**.
-- Run on the **$200 free credit**, capture screenshots + a short demo video, then **`terraform destroy`**. The **manifests, Terraform, and pipeline stay in the repo permanently** — that's what proves the skill; the running cluster does not need to stay up.
+- **NGINX Ingress**; backend + frontend as K8s Deployments/Services via **Kustomize** (base + overlays).
+- **Prometheus + Grafana** via the **kube-prometheus-stack Helm chart**.
+- Provisioned by **Terraform**, deployed by a **manual-dispatch GitHub Actions job**.
+- Run on the **$200 free credit**, capture screenshots + a short (dated) demo video, then **`terraform destroy`** (documented runbook). The **manifests, Terraform, and pipeline stay in the repo permanently** — that's what proves the skill; the running cluster does not need to stay up.
+- **Framing for reviewers:** the README leads with the Target A live URL; the K8s section is explicitly labeled "Infrastructure showcase (ephemeral)"; we do **not** claim AKS is the right fit for this workload at scale.
 
 ### Containerization
-- **Multi-stage Dockerfiles**, slim runtime base, **non-root** user, healthcheck.
-- Images pushed to **ACR**, tagged by git SHA.
+- **Multi-stage Dockerfiles**, slim runtime base, **non-root** user, healthcheck. Images pushed to **ACR**, tagged by git SHA.
 
 ### Infrastructure as Code (Terraform)
 - Modules: resource group, ACR, AKS, Postgres, Static Web App, Key Vault.
 - Environments: `demo` and `showcase`.
-- State backend: Azure Storage (or local to start — see §19).
+- **State backend: Azure Storage remote state, created during Phase 7 bootstrap.** No Terraform (and no state) before Phase 7. Never commit local `terraform.tfstate`; never use local state in CI.
 
 ### CI/CD (GitHub Actions)
 | Workflow | Trigger | Steps |
 |---|---|---|
-| `ci.yml` | PR | ruff + mypy + pytest (backend); eslint + tsc + vitest (frontend); build both images; Trivy scan |
-| `cd.yml` | merge to `main` | build + push to ACR; deploy Target A; **manual-dispatch** job to deploy Target B |
+| `ci.yml` | PR | ruff + mypy + pytest (backend, testcontainers Postgres); eslint + tsc + vitest (frontend); build both images; Trivy scan |
+| `cd.yml` | merge to `main` | build + push to ACR; **run Alembic `upgrade head`** (job/init container) before deploy; deploy Target A; **manual-dispatch** job to deploy Target B |
 | `terraform.yml` | PR / manual | `terraform plan` on PR; `terraform apply` on manual dispatch |
+
+### Secrets in Kubernetes
+- **Azure Key Vault CSI driver** (Sealed Secrets dropped in v0.2 — CSI driver keeps the Azure-native story).
 
 ---
 
 ## 13. Observability & monitoring
 
-- **Metrics:** FastAPI exposes `/metrics` (request rate, latency, error rate) + custom metrics (ghosting predictions count, Claude call latency, Claude error rate). Scraped by **Prometheus**.
+- **Metrics:** FastAPI exposes `/metrics` (request rate, latency, error rate) + custom metrics (ghosting assessments count, Claude call latency, Claude error rate). Scraped by **Prometheus** on Target B.
 - **Dashboards:** **Grafana** — API golden signals + AI usage panel.
 - **Logging:** structured JSON (structlog) with a per-request correlation ID.
 - **Health:** `/health/live` and `/health/ready` wired to K8s liveness/readiness probes.
-- For **Target A**, use Azure Monitor / Application Insights (lighter than standing up Prometheus for the always-on demo).
+- **Target A** uses **Azure Application Insights** (lighter than standing up Prometheus for the always-on demo). **Do not** run Prometheus for Target A.
 
 ---
 
 ## 14. Security considerations
 
 - **HTTPS** everywhere (managed certificates).
+- **Same-origin** app + API via SWA proxy; minimizes CORS/CSRF surface.
+- **CSRF protection** on the cookie-based `/auth/refresh` (SameSite=Strict + custom header / double-submit).
+- **Refresh-token revocation**: hashed, rotated on use, revocable via `revoked_at` + logout.
+- **CORS** (fallback cross-origin only): `Access-Control-Allow-Credentials: true` + explicit origin, never `*`.
 - **Secrets** in Key Vault / GitHub Secrets; never committed. `.env` is gitignored.
-- **CORS** restricted to the known frontend origin.
 - **Input validation** on every boundary (Pydantic server-side, Zod client-side).
-- **Rate limiting** on AI + auth endpoints (slowapi).
-- **JWT hygiene:** short-lived access tokens, rotating refresh tokens, httpOnly cookies.
+- **Rate limiting** on AI + auth endpoints (slowapi); **debounce/idempotency** on AI calls.
+- **JWT hygiene:** short-lived access tokens, in-memory on the client, rotating refresh tokens.
 - **DB least privilege:** app connects with a non-admin role.
 - **Dependency scanning:** Dependabot + `pip-audit` + `npm audit` in CI.
 - **Image scanning:** Trivy in CI (DevSecOps).
@@ -564,10 +606,12 @@ flowchart LR
 
 | Layer | Tools | Notes |
 |---|---|---|
-| Backend unit/integration | pytest, pytest-asyncio, httpx test client | Factory fixtures; test DB via container; **mock Claude** |
+| Backend unit/integration | pytest, pytest-asyncio, httpx test client, **testcontainers** Postgres | Factory fixtures; **mock Claude** |
+| Auth integration | pytest | **Mock the Google token exchange; assert 403 on cross-user access** |
+| Claude client | pytest | Define a **protocol/interface**, mock it, and **assert Pydantic rejects malformed LLM JSON** |
 | Frontend component | Vitest + React Testing Library | MSW to mock API |
-| E2E (optional, later) | Playwright | Happy-path smoke |
-| Contract | Zod ↔ Pydantic parity check | Keep client/server schemas aligned |
+| E2E (optional, later) | Playwright | Happy-path smoke — skippable in v1 |
+| Schema parity | manual (optional script) | Manual Zod ↔ OpenAPI parity for ~10 schemas is fine in v1; don't over-build |
 
 - Coverage target ~80% on backend services.
 - CI **fails** on lint, type, or test errors.
@@ -580,8 +624,8 @@ flowchart LR
 | Env | Frontend | Backend | DB | Config source |
 |---|---|---|---|---|
 | Local | Vite dev server | uvicorn (docker-compose) | Postgres container | `.env` |
-| Demo (Target A) | Static Web Apps | Container Apps / App Service | Azure Postgres free tier | Key Vault + GH Secrets |
-| Showcase (Target B) | in-cluster / SWA | AKS | Azure Postgres | Key Vault + GH Secrets |
+| Demo (Target A) | Static Web Apps (+/api proxy) | Container Apps (scale-to-zero) | Azure Postgres free tier | Key Vault + GH Secrets |
+| Showcase (Target B) | in-cluster / SWA | AKS | Azure Postgres | Key Vault CSI + GH Secrets |
 
 Twelve-factor config: everything environment-specific comes from env vars, never hardcoded.
 
@@ -589,65 +633,95 @@ Twelve-factor config: everything environment-specific comes from env vars, never
 
 ## 17. Phased build plan (milestones)
 
-Ordered so each phase produces something demonstrable and de-risks the next. Estimates assume solo, part-time.
+Ordered so each phase produces something demonstrable and de-risks the next. Estimates assume ~8–12 hrs/week, solo.
 
-| Phase | Deliverable | Key work |
+| Phase | Deliverable | Key work | Exit criteria |
+|---|---|---|---|
+| **0. Scaffold** *(1 wk)* | Repo + tooling + CI skeleton | Monorepo structure, ruff/mypy/eslint/prettier, pre-commit, docker-compose, empty CI | `docker compose up` starts Postgres + API; `GET /health/live` → 200; CI runs linters/type-checks on PR |
+| **1. Backend core** *(1.5–2 wk)* | Applications + events CRUD API + tests | SQLAlchemy models + Alembic (all tables except `refresh_tokens`), routers with a **hardcoded test-user stub** until auth, schemas, pagination, error envelope, pytest (testcontainers) | Full apps/events API tested; OpenAPI at `/docs` |
+| **2. Auth** *(1.5–2 wk)* | Google sign-in + user scoping | Authlib OIDC (PKCE), PyJWT access + refresh rotation, `refresh_tokens` table, `/auth/*`, replace stub with real `user_id` dependency, frontend login/refresh interceptor | Google sign-in works locally; user A cannot access user B's data (403) |
+| **3. Frontend core** *(2 wk)* | Kanban board + auth flow | Layout, login/logout, applications list, dnd-kit board, detail + timeline, RHF+Zod forms, TanStack Query optimistic updates | End-to-end local demo: sign in → add apps → drag columns → log events |
+| **4. AI — ghosting** *(1 wk)* | Assessment endpoint + UI | `claude_client.py` interface, feature builder, Pydantic-validated JSON, rate limit, timeout fallback, `input_hash` cache + debounce, risk badge UI | Assessment works with mocked Claude in CI; graceful degradation when API down |
+| **5. AI — follow-up + analytics** *(1–1.5 wk)* | Draft generator + dashboard | Follow-up endpoint + editable UI, analytics summary + Recharts *(analytics deferrable if behind)* | **MVP complete locally — ship before any cloud work** |
+| **6. Containerize** *(3–5 d)* | Dockerized app | Multi-stage Dockerfiles, non-root, healthchecks, prod-like compose profile, Trivy in CI | Images build + run via compose; Trivy passes |
+| **7. Cloud (Target A)** *(1–1.5 wk)* | Live free demo online | Terraform (RG, ACR, Postgres, Container Apps, SWA, Key Vault), remote state, CD build→push→migrate→deploy, App Insights | **Public HTTPS demo URL in README** |
+| **8. Kubernetes (Target B)** *(1 wk, manual)* | AKS deploy + manual CD job | Kustomize base+overlays, NGINX Ingress, ACR pull, manual workflow (terraform apply → deploy → smoke test), **documented `terraform destroy` runbook + demo video script** | Cluster runs; teardown documented |
+| **9. Observability + DevSecOps** *(3–5 d)* | Grafana dashboard + scans | kube-prometheus-stack (Helm) on Target B, Grafana dashboard (golden signals + AI metrics), Dependabot + pip-audit + npm audit | Dashboard live during showcase; scans in CI |
+| **10. Polish** *(3–5 d)* | README, demo video, résumé bullets | Architecture diagram, live URL, honest AI disclaimer, 60-sec demo, CI/coverage badges | Repo is recruiter-ready |
+
+**MVP cut line:** Phases 0–5 = a working, demoable product. Phases 6–10 = the DevOps showcase. **Cut order if time is tight:** analytics dashboard → prediction-history endpoint → extra event types (start with `applied`, `email_received`, `interview_scheduled`, `note`) → Playwright. **Do not cut:** auth, ownership scoping, Kanban CRUD, one AI feature (ghosting), basic tests + CI.
+
+**Suggested milestone timeline**
+
+| Milestone | Phases | Target |
 |---|---|---|
-| **0. Scaffold** *(in progress)* | Repo + tooling + CI skeleton | Monorepo structure, ruff/mypy/eslint/prettier, pre-commit, docker-compose, empty CI |
-| **1. Backend core** | Applications CRUD API + tests | SQLAlchemy models, Alembic migrations, schemas, routers, pytest |
-| **2. Auth** | Google sign-in + user scoping | Authlib OIDC, JWT issue/refresh, ownership enforcement |
-| **3. Frontend core** | Kanban board + auth flow | Layout, login, applications list, dnd-kit board, forms |
-| **4. AI — ghosting** | Predict endpoint + UI | Claude client, feature builder, JSON validation, surface score in UI |
-| **5. AI — follow-up + analytics** | Draft generator + dashboard | Follow-up service, analytics summary, Recharts |
-| **6. Containerize** | Dockerized app runs via compose | Multi-stage Dockerfiles, non-root, healthchecks |
-| **7. Cloud (Target A)** | Live free demo online | Terraform for SWA + Container Apps + Postgres; CD deploy |
-| **8. Kubernetes (Target B)** | AKS deploy + manual CD job | Manifests/Helm, Ingress, ACR, spin-up/tear-down workflow |
-| **9. Observability + DevSecOps** | Grafana dashboard + scans | Prometheus/Grafana, Trivy, Dependabot |
-| **10. Polish** | README, demo video, résumé bullets | Docs, badges, 60-sec demo, architecture diagram |
+| MVP (local demo) | 0–5 | ~8–10 weeks |
+| Live recruiter URL | +6–7 | +2–3 weeks |
+| Full DevOps showcase | +8–10 | +2–3 weeks |
 
-**MVP cut line:** Phases 0–5 = a working, demoable product. Phases 6–10 = the DevOps showcase. If time is tight, ship 0–5 first and deploy Target A (a live demo) before doing the full Kubernetes layer.
+Total: ~12–16 weeks part-time for the complete vision; MVP alone demoable in ~8–10 weeks.
 
 ---
 
 ## 18. Cost analysis
 
-**Out-of-pocket target: $0.** Summary (details validated against current Azure pricing):
+**Out-of-pocket target: $0.**
 
-- **Target A (live demo):** runs entirely on Azure **always-free tiers** (Static Web Apps, Container Apps/App Service free tier, Postgres free tier) → **$0/month indefinitely**.
-- **Target B (Kubernetes):** AKS **Free tier** control plane = **$0**; a single small node is paid from the **$200 free credit** (30 days). Spin up → demo → `terraform destroy`. During the credit window Azure **blocks charges** beyond the credit unless the account is manually upgraded to pay-as-you-go. **$0 out of pocket.**
-- **Claude API:** small, controlled usage (Haiku for scoring, caching, rate limits). Budget a few dollars of credit; effectively negligible for demo-scale traffic.
+- **Target A (live demo):** runs entirely on Azure **always-free tiers** (Static Web Apps, Container Apps free grant with **scale-to-zero**, Postgres free tier) → **$0/month indefinitely** (first-load cold start accepted).
+- **Target B (Kubernetes):** AKS **Free tier** control plane = **$0**; a single small node is paid from the **$200 free credit** (30 days). Spin up → demo → `terraform destroy`. During the credit window Azure **blocks charges** beyond the credit unless the account is manually upgraded. **$0 out of pocket.**
+- **Claude API:** small, controlled usage (Haiku for scoring, cache + debounce, rate limits). Budget a few dollars of credit; negligible for demo-scale traffic.
 - **Worst case:** leaving the AKS node running past the credit **and** manually upgrading → ~**$30–40/month** for one node. The workflow is designed so this never happens.
 
 **Repo artifacts (Dockerfiles, K8s manifests, Terraform, CI/CD) cost nothing and live in GitHub forever — they are what actually prove the skills to a recruiter.**
 
 ---
 
-## 19. Open questions & decisions to validate (Cursor: please respond to these)
+## 19. Decisions (resolved — was "open questions")
 
-1. **Auth build vs. buy.** OIDC via Authlib (more learning, single vendor) vs. a managed auth provider (Supabase Auth / Entra External ID — faster, safer). Which is the better trade-off for a portfolio project whose goal includes *demonstrating* auth understanding? (§8)
-2. **Ghosting predictor framing.** Is the "LLM heuristic now, trained model later" split the right call, and is the honest framing in the README the right move for recruiter credibility? (§9)
-3. **Database choice.** Azure Postgres Flexible Server vs. staying with Supabase's managed Postgres. Does keeping everything on Azure (coherent story) outweigh Supabase's convenience? (§5, §12)
-4. **Scope realism.** Ten phases for a solo, part-time, early-career dev who also works retail and is job-hunting — is the MVP cut line (Phases 0–5) the right place to draw it? What would you cut further? (§17)
-5. **Kubernetes justification.** Is deploying a single-user job tracker to AKS defensible as a *showcase*, or will an experienced reviewer see it as resume-padding? How do we frame it so it reads as intentional? (§2, §12)
-6. **Helm vs. Kustomize** for K8s manifests. (§12)
-7. **Terraform state backend** — Azure Storage from day one, or local state to start and migrate later? (§12)
-8. **Monorepo vs. polyrepo.** (§11)
-9. **What's missing?** Anything important not covered — failure modes, edge cases, a security hole, a testing gap, a scaling concern?
+All open questions from v0.1 are now settled, per Cursor's review and reconciliation.
+
+1. **Auth: build vs. buy → BUILD (Authlib + Google OIDC).** Google-only in v1; Authlib handles PKCE + ID-token verification; **PyJWT only** (python-jose dropped); refresh tokens stored server-side hashed with rotation + a revocation table.
+2. **Ghosting framing → keep LLM heuristic + honest docs.** "AI risk assessment" in UI copy; "predictor" reserved for docs; trained-model path is §9.4 future work.
+3. **Database → Azure Postgres Flexible Server.** Verify free tier in-region at build time; fallback = smallest burstable SKU on the $200 credit.
+4. **Scope → MVP = Phases 0–5.** Cut order and do-not-cut list in §17.
+5. **Kubernetes → ephemeral showcase, not production.** Framed explicitly (README leads with Target A URL; K8s labeled "Infrastructure showcase (ephemeral)"; teardown documented + dated).
+6. **Manifests → Kustomize** for the app (base/overlays), **Helm** only for kube-prometheus-stack — exposure to both.
+7. **Terraform state → Azure Storage remote backend from Phase 7.** No Terraform/state before then; no local state in CI.
+8. **Repo → monorepo.**
+9. **Gaps → incorporated** (see §21 changelog): CSRF on refresh, refresh revocation table, `input_hash` cache + debounce, Alembic-in-CD, Key Vault CSI driver, SWA same-origin routing, centralized `last_activity_at`, auto `status_change` events, auth/Claude test coverage.
+
+**One reviewer point I adjusted (author's call):** Cursor suggested Container Apps `min replicas = 1` to avoid cold starts. That would exceed the free grant and cost money, breaking the $0 goal, so v0.2 uses **scale-to-zero** and documents the cold start instead.
 
 ---
 
 ## 20. Glossary
 
 - **OIDC** — OpenID Connect; identity layer on top of OAuth2.
+- **PKCE** — Proof Key for Code Exchange; secures the OAuth authorization-code flow.
 - **JWT** — JSON Web Token; signed session token.
 - **AKS** — Azure Kubernetes Service (managed Kubernetes).
 - **ACR** — Azure Container Registry.
 - **IaC** — Infrastructure as Code (Terraform here).
 - **CI/CD** — Continuous Integration / Continuous Delivery (GitHub Actions here).
 - **SWA** — Azure Static Web Apps.
+- **CSI driver** — Container Storage Interface driver; here, mounts Key Vault secrets into K8s pods.
 - **Ghosting** — an application going silent with no rejection or response.
 - **MLOps** — practices for deploying/monitoring ML models (future work here, §9.4).
 
 ---
 
-*End of design document `v0.1`. Prepared for review by Cursor; implementation follows §17 upon sign-off.*
+## 21. Changelog — v0.1 → v0.2
+
+Incorporated Cursor's design review. Material changes:
+
+- **Auth hardening:** PKCE + ID-token verification via Authlib made explicit; **python-jose dropped, PyJWT only**; added `refresh_tokens` revocation table (hashed, rotated, revocable); **CSRF protection** on cookie-based `/auth/refresh`; explicit SPA token-handoff (callback → cookie + redirect → SPA calls `/auth/refresh` for an in-memory access token); refined auth sequence diagram.
+- **Deployment:** **same-origin** app+API via SWA `/api/*` proxy (with cross-origin fallback); **Alembic migrations run in CD** before deploy; **Key Vault CSI driver** (Sealed Secrets dropped); **Kustomize** for app manifests, **Helm** for kube-prometheus-stack; **Terraform remote state from Phase 7 only**.
+- **$0 refinement (author's adjustment to Cursor):** Container Apps **scale-to-zero** + documented cold start, instead of a warm `min=1` replica that would incur cost.
+- **Data model / logic:** added `refresh_tokens` and `input_hash`; centralized `last_activity_at` maintenance; `PATCH /status` auto-inserts a `status_change` event; hard-delete cascade confirmed.
+- **AI:** concrete material-change rule (status change / new event / >24h) + `input_hash` cache; **debounce/idempotency** on the assess action; UI copy "AI risk assessment" vs. docs "predictor".
+- **Testing:** added auth integration tests (mock Google, 403 paths) and Claude-client protocol + malformed-JSON validation; schema parity downgraded to optional/manual.
+- **Plan:** phases now carry **exit criteria + estimates**; Phase 1 uses a hardcoded test-user stub until Phase 2 auth; added the milestone timeline; explicit MVP cut order.
+
+---
+
+*End of design document `v1.0` — FINAL. Approved for build; execution follows §17 via Claude Code.*

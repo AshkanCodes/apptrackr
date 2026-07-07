@@ -36,10 +36,10 @@ async def test_get_application_detail(client: AsyncClient) -> None:
     assert body["latest_prediction"] is None
 
 
-async def test_get_application_not_found(client: AsyncClient) -> None:
+async def test_get_application_forbidden_when_not_owned(client: AsyncClient) -> None:
     response = await client.get(f"/api/v1/applications/{uuid.uuid4()}")
-    assert response.status_code == 404
-    assert response.json()["error"]["code"] == "application_not_found"
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "application_forbidden"
 
 
 async def test_list_applications_pagination_and_filters(client: AsyncClient) -> None:
@@ -63,6 +63,24 @@ async def test_list_applications_pagination_and_filters(client: AsyncClient) -> 
     assert body["items"][0]["company"] == "Acme"
 
 
+async def test_list_applications_status_filter(client: AsyncClient) -> None:
+    acme = await _create_application(client, company="Acme")
+    await _create_application(client, company="Globex")
+
+    await client.patch(f"/api/v1/applications/{acme['id']}/status", json={"status": "interview"})
+
+    response = await client.get("/api/v1/applications", params={"status": "interview"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    assert body["items"][0]["company"] == "Acme"
+
+    response = await client.get("/api/v1/applications", params={"status": "applied"})
+    body = response.json()
+    assert body["total"] == 1
+    assert body["items"][0]["company"] == "Globex"
+
+
 async def test_update_application_fields(client: AsyncClient) -> None:
     created = await _create_application(client)
     response = await client.patch(
@@ -70,6 +88,17 @@ async def test_update_application_fields(client: AsyncClient) -> None:
     )
     assert response.status_code == 200
     assert response.json()["notes"] == "Great chat with recruiter"
+
+
+async def test_update_application_bumps_last_activity(client: AsyncClient) -> None:
+    created = await _create_application(client)
+    original_activity = created["last_activity_at"]
+
+    response = await client.patch(
+        f"/api/v1/applications/{created['id']}", json={"notes": "Called recruiter"}
+    )
+    assert response.status_code == 200
+    assert response.json()["last_activity_at"] != original_activity
 
 
 async def test_update_application_ignores_status_field(client: AsyncClient) -> None:
@@ -104,7 +133,7 @@ async def test_delete_application(client: AsyncClient) -> None:
     assert response.status_code == 204
 
     response = await client.get(f"/api/v1/applications/{created['id']}")
-    assert response.status_code == 404
+    assert response.status_code == 403
 
 
 async def test_ownership_scoping(client: AsyncClient, db_session: AsyncSession) -> None:
@@ -123,7 +152,7 @@ async def test_ownership_scoping(client: AsyncClient, db_session: AsyncSession) 
     await db_session.flush()
 
     response = await client.get(f"/api/v1/applications/{other_app.id}")
-    assert response.status_code == 404
+    assert response.status_code == 403
 
     list_response = await client.get("/api/v1/applications")
     ids = [item["id"] for item in list_response.json()["items"]]

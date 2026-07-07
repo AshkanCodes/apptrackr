@@ -34,7 +34,12 @@ class ApplicationEvent(UUIDPKMixin, CreatedAtMixin, Base):
         UUID(as_uuid=True), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False
     )
     event_type: Mapped[ApplicationEventType] = mapped_column(
-        SAEnum(ApplicationEventType, name="application_event_type", native_enum=True),
+        SAEnum(
+            ApplicationEventType,
+            name="application_event_type",
+            native_enum=True,
+            values_callable=lambda e: [m.value for m in e],
+        ),
         nullable=False,
     )
     payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)

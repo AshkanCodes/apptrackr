@@ -72,6 +72,18 @@ async def test_update_application_partial_update(db_session: AsyncSession) -> No
     assert updated.company == "Acme"
 
 
+async def test_update_application_touches_last_activity(db_session: AsyncSession) -> None:
+    application = await applications_service.create_application(
+        db_session, TEST_USER_ID, ApplicationCreate(company="Acme", role_title="Engineer")
+    )
+    before = application.last_activity_at
+
+    updated = await applications_service.update_application(
+        db_session, application, ApplicationUpdate(notes="Called recruiter")
+    )
+    assert updated.last_activity_at > before
+
+
 async def test_delete_application(db_session: AsyncSession) -> None:
     application = await applications_service.create_application(
         db_session, TEST_USER_ID, ApplicationCreate(company="Acme", role_title="Engineer")

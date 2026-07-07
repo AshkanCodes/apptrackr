@@ -48,4 +48,4 @@ async def test_event_touches_last_activity(client: AsyncClient) -> None:
 
 async def test_events_for_nonexistent_application(client: AsyncClient) -> None:
     response = await client.get(f"/api/v1/applications/{uuid.uuid4()}/events")
-    assert response.status_code == 404
+    assert response.status_code == 403

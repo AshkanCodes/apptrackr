@@ -37,7 +37,12 @@ class Application(UUIDPKMixin, TimestampMixin, Base):
     source: Mapped[str | None] = mapped_column(String, nullable=True)
     salary_range: Mapped[str | None] = mapped_column(String, nullable=True)
     status: Mapped[ApplicationStatus] = mapped_column(
-        SAEnum(ApplicationStatus, name="application_status", native_enum=True),
+        SAEnum(
+            ApplicationStatus,
+            name="application_status",
+            native_enum=True,
+            values_callable=lambda e: [m.value for m in e],
+        ),
         nullable=False,
         default=ApplicationStatus.APPLIED,
     )

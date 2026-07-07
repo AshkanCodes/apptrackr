@@ -15,4 +15,5 @@ class GhostingPredictionRead(BaseModel):
     reasoning: str
     suggested_action: str
     model: str
+    input_hash: str | None
     created_at: datetime
