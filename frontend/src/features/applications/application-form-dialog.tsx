@@ -18,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { toDateInputValue } from "@/lib/date-only";
 
 import { useCreateApplication, useUpdateApplication } from "./hooks";
 import {
@@ -159,7 +160,7 @@ function EditApplicationForm({
       source: application.source ?? "",
       salary_range: application.salary_range ?? "",
       notes: application.notes ?? "",
-      applied_at: application.applied_at ?? "",
+      applied_at: toDateInputValue(application.applied_at),
     },
   });
 

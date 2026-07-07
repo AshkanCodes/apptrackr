@@ -4,6 +4,7 @@ import { Navigate } from "react-router";
 import { useAuth } from "@/features/auth/auth-context";
 
 import { FullPageSpinner } from "./full-page-spinner";
+import { SessionErrorState } from "./session-error-state";
 
 /** Shows a spinner while auth status is unresolved and only redirects once
  * it's definitively "anonymous" — otherwise a hard refresh would flash to
@@ -13,6 +14,9 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
 
   if (state.status === "checking") {
     return <FullPageSpinner />;
+  }
+  if (state.status === "error") {
+    return <SessionErrorState />;
   }
   if (state.status === "anonymous") {
     return <Navigate to="/login" replace />;

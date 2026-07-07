@@ -63,4 +63,23 @@ describe("route guards", () => {
 
     await waitFor(() => expect(screen.getByText("Board content")).toBeInTheDocument());
   });
+
+  it("shows an error state (not a login redirect) when /auth/me fails transiently after a valid refresh", async () => {
+    server.use(
+      http.get(`${API}/api/v1/auth/me`, () =>
+        HttpResponse.json(
+          { error: { code: "http_error", message: "boom", details: null } },
+          { status: 500 }
+        )
+      )
+    );
+
+    renderApp("/");
+
+    await waitFor(() =>
+      expect(screen.getByText(/something went wrong checking your session/i)).toBeInTheDocument()
+    );
+    // Must not have silently treated this as "logged out".
+    expect(screen.queryByText("Login page")).not.toBeInTheDocument();
+  });
 });

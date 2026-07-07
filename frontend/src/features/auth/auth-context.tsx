@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import {
+  ApiError,
   bootstrapSession,
   getCurrentUser,
   loginWithGoogle,
@@ -15,7 +16,8 @@ import { setSessionExpiredHandler } from "@/lib/auth";
 type AuthState =
   | { status: "checking" }
   | { status: "authenticated"; user: CurrentUser }
-  | { status: "anonymous" };
+  | { status: "anonymous" }
+  | { status: "error" };
 
 interface AuthContextValue {
   state: AuthState;
@@ -59,8 +61,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setState({ status: "anonymous" });
         return;
       }
-      const user = await getCurrentUser();
-      setState(user ? { status: "authenticated", user } : { status: "anonymous" });
+      try {
+        const user = await getCurrentUser();
+        setState({ status: "authenticated", user });
+      } catch (error) {
+        // A confirmed-dead session (401 surviving a refresh retry) is
+        // "anonymous" — apiFetch already fired notifySessionExpired for
+        // this case, so this just reflects that in state. Anything else
+        // (a transient 500, a network blip) is a real error, not a logout:
+        // we don't actually know whether this user is signed in or not, so
+        // showing the login page would be a lie as often as it's right.
+        if (error instanceof ApiError && error.status === 401) {
+          setState({ status: "anonymous" });
+        } else {
+          setState({ status: "error" });
+        }
+      }
     })();
   }, []);
 

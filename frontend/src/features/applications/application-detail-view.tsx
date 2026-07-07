@@ -20,6 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EventForm } from "@/features/events/event-form";
 import { EventTimeline } from "@/features/events/event-timeline";
 import { ApiError } from "@/lib/api-client";
+import { formatDateOnly } from "@/lib/date-only";
 
 import { ApplicationFormDialog } from "./application-form-dialog";
 import { useApplication, useDeleteApplication } from "./hooks";
@@ -119,7 +120,7 @@ export function ApplicationDetailView({ id }: { id: string }) {
       <div className="grid grid-cols-3 gap-4 text-sm">
         <div>
           <p className="text-muted-foreground">Applied</p>
-          <p>{data.applied_at ? new Date(data.applied_at).toLocaleDateString() : "—"}</p>
+          <p>{formatDateOnly(data.applied_at)}</p>
         </div>
         <div>
           <p className="text-muted-foreground">Last activity</p>

@@ -1,6 +1,7 @@
 import { useDraggable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { MoreVertical } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 
 import { Badge } from "@/components/ui/badge";
@@ -27,9 +28,27 @@ export function ApplicationCard({
     id: application.id,
   });
 
+  // isDragging is already back to false by the time the click event fires
+  // (pointerup ends the drag, then the browser dispatches click on the same
+  // element) — so checking it directly in onClick can't distinguish a drag
+  // from a plain click. This ref latches "a drag just happened" across that
+  // gap and is cleared once the suppressed click has been handled.
+  const wasDragging = useRef(false);
+  useEffect(() => {
+    if (isDragging) wasDragging.current = true;
+  }, [isDragging]);
+
   const style = transform
     ? { transform: CSS.Translate.toString(transform), zIndex: 10 }
     : undefined;
+
+  function handleClick() {
+    if (wasDragging.current) {
+      wasDragging.current = false;
+      return;
+    }
+    navigate(`/applications/${application.id}`);
+  }
 
   return (
     <Card
@@ -37,7 +56,7 @@ export function ApplicationCard({
       style={style}
       {...listeners}
       {...attributes}
-      onClick={() => navigate(`/applications/${application.id}`)}
+      onClick={handleClick}
       className={`cursor-grab gap-2 py-3 active:cursor-grabbing ${isDragging ? "opacity-50" : ""}`}
     >
       <CardHeader className="px-3">
