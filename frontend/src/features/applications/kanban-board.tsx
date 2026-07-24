@@ -20,6 +20,7 @@ import { ApplicationFormDialog } from "./application-form-dialog";
 import { useApplications, useDeleteApplication, useUpdateApplicationStatus } from "./hooks";
 import { KanbanColumn } from "./kanban-column";
 import { APPLICATION_STATUSES, type ApplicationRead, type ApplicationStatus } from "./schemas";
+import { needsAttention } from "./staleness";
 
 export function KanbanBoard() {
   const { data, isPending, isError, error, refetch } = useApplications();
@@ -28,6 +29,10 @@ export function KanbanBoard() {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ApplicationRead | null>(null);
+  const [needsAttentionOnly, setNeedsAttentionOnly] = useState(false);
+
+  const staleItems = data?.items.filter((item) => needsAttention(item)) ?? [];
+  const visibleItems = needsAttentionOnly ? staleItems : data?.items ?? [];
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
@@ -55,10 +60,21 @@ export function KanbanBoard() {
             </p>
           )}
         </div>
-        <Button onClick={() => setCreateOpen(true)}>
-          <Plus className="size-4" />
-          New application
-        </Button>
+        <div className="flex items-center gap-2">
+          {data && (
+            <Button
+              variant={needsAttentionOnly ? "default" : "outline"}
+              aria-pressed={needsAttentionOnly}
+              onClick={() => setNeedsAttentionOnly((prev) => !prev)}
+            >
+              Needs attention ({staleItems.length})
+            </Button>
+          )}
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus className="size-4" />
+            New application
+          </Button>
+        </div>
       </div>
 
       {isPending && (
@@ -96,7 +112,7 @@ export function KanbanBoard() {
               <KanbanColumn
                 key={status}
                 status={status}
-                applications={data.items.filter((item) => item.status === status)}
+                applications={visibleItems.filter((item) => item.status === status)}
                 onRequestDelete={setDeleteTarget}
               />
             ))}

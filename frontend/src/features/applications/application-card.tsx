@@ -13,8 +13,15 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { daysSince, formatDaysAgo } from "@/lib/relative-days";
 
 import type { ApplicationRead } from "./schemas";
+import { getStalenessTier, STALE_ELIGIBLE_STATUSES } from "./staleness";
+
+const TIER_STYLES = {
+  amber: { dot: "bg-amber-500", text: "text-amber-600 dark:text-amber-500" },
+  red: { dot: "bg-destructive", text: "text-destructive" },
+} as const;
 
 export function ApplicationCard({
   application,
@@ -41,6 +48,11 @@ export function ApplicationCard({
   const style = transform
     ? { transform: CSS.Translate.toString(transform), zIndex: 10 }
     : undefined;
+
+  const staleDays = daysSince(application.last_activity_at);
+  const tier = STALE_ELIGIBLE_STATUSES.includes(application.status)
+    ? getStalenessTier(staleDays)
+    : "fresh";
 
   function handleClick() {
     if (wasDragging.current) {
@@ -91,6 +103,15 @@ export function ApplicationCard({
           <Badge variant="secondary" className="w-fit">
             {application.source}
           </Badge>
+        )}
+        {tier !== "fresh" && (
+          <span
+            className={`flex w-fit items-center gap-1 ${TIER_STYLES[tier].text}`}
+            title={`No activity in ${staleDays} days`}
+          >
+            <span className={`size-1.5 rounded-full ${TIER_STYLES[tier].dot}`} />
+            {formatDaysAgo(staleDays)}
+          </span>
         )}
       </CardContent>
     </Card>
